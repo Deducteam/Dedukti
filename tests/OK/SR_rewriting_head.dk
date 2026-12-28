@@ -1,0 +1,26 @@
+N : Type.
+z : N.
+s : N -> N.
+P : N -> N -> Type.
+mk : x : N -> y : N -> P x y.
+
+injective g : N -> N.
+[] g z --> z.
+[n] g (s n) --> s (s n).
+
+(; Use n = g n and m = n under a binder. ;)
+def lift : n : N -> P (g n) n -> x : N -> P (g n) x.
+[n,m] lift n (mk n m) --> x : N => mk m x.
+#ASSERT lift z (mk z z) z == mk z z.
+
+step : n : N -> P (g n) (s n).
+def reverse : n : N -> P (s n) (g n) -> N.
+[n] reverse n (step n) --> n.
+#ASSERT reverse (s z) (step (s z)) == s z.
+
+def pending : N.
+edge : n : N -> P n pending.
+def pin : n : N -> P pending n -> N.
+[n] pin n (edge n) --> n.
+[] pending --> z.
+#ASSERT pin z (edge z) == z.
