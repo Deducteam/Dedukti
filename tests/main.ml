@@ -24,6 +24,8 @@ module Check = struct
       ok ~basename:"dep C.dk" [Export];
       ok ~basename:"dep D.dk" [Import "tests/OK"];
 
+      ok ~basename:"issue_206.dk" [Type_lhs];
+      ok ~basename:"SR_rewriting_head.dk" [Type_lhs];
       ok ~basename:"SR_sat_2.dk" [Type_lhs];
       ok ~basename:"SR_sat_bv1.dk" [Type_lhs];
       ok ~basename:"SR_sat_bv2.dk" [Type_lhs];
@@ -243,6 +245,9 @@ module Check = struct
       ko ~error:(`Code 101) ~basename:"self_dep.dk" [];
       ko ~error:(`Code 103) ~basename:"sort_expected_5.dk" [];
       ko ~error:(`Code 701) ~basename:"special_idents.dk" [];
+      ko ~error:(`Code 101) ~basename:"SR_constraint_scope.dk" [];
+      ko ~error:(`Code 101) ~basename:"SR_constraint_tail.dk" [];
+      ko ~error:(`Code 108) ~basename:"SR_injective_same_head_clash.dk" [Type_lhs];
       ko ~error:(`Code 108) ~basename:"SR_unsat_1.dk" [Type_lhs];
       ko ~error:(`Code 108) ~basename:"SR_unsat_2.dk" [Type_lhs];
       ko ~error:(`Code 108) ~basename:"SR_unsat_a1.dk" [Type_lhs];

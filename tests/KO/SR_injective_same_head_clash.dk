@@ -1,0 +1,7 @@
+A : Type.
+def c : A.
+injective g : A -> A.
+B : A -> Type.
+mk : x : A -> B (g x).
+def h : (x : A -> B (g c)) -> Type.
+[] h (x => mk x) --> A.

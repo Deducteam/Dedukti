@@ -1,0 +1,11 @@
+A : Type.
+def f : A -> A.
+B : A -> Type.
+consB : x : A -> B (f x).
+C : A -> A -> Type.
+consC : x : A -> C x (f x).
+
+def k : a : A -> B a -> A.
+[a,b] k a (consB b) --> b.
+def calc : a : A -> b : B a -> C (f a) (k a b) -> Type.
+[a,b,c] calc a (consB b) (consC c) --> A.

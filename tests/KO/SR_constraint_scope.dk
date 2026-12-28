@@ -1,0 +1,10 @@
+A : Type.
+a : A.
+b : A.
+def f : A -> A.
+[] f a --> a.
+[] f b --> b.
+P : A -> Type.
+box : x : A -> P (f x).
+def bad : P a -> A -> P a.
+[x] bad (box x) --> y : A => box y.

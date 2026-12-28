@@ -48,12 +48,11 @@ module SRChecker (R : Reduction.S) = struct
     aux !srfuel
 
   (* Syntactical match against all unsolved equations *)
-  let term_eq_under_cstr (eq_cstr : cstr list) : term -> term -> bool =
+  let term_eq_under_cstr (eq_cstr : cstr list) depth : term -> term -> bool =
     let rec aux = function
       | [] -> true
+      | eq :: tl when List.exists (cstr_eq eq) eq_cstr -> aux tl
       | (n, t1, t2) :: tl -> (
-          List.exists (cstr_eq (n, t1, t2)) eq_cstr
-          ||
           match (t1, t2) with
           | App (h1, a1, l1), App (h2, a2, l2) ->
               List.length l1 = List.length l2
@@ -66,7 +65,7 @@ module SRChecker (R : Reduction.S) = struct
               aux ((n, a1, a2) :: (n + 1, b1, b2) :: tl)
           | _ -> term_eq t1 t2 && aux tl)
     in
-    fun t1 t2 -> aux [(0, t1, t2)]
+    fun t1 t2 -> aux [(depth, t1, t2)]
 
   let convertible (sg : Signature.t) (c : lhs_typing_cstr) (depth : int)
       (ty_inf : term) (ty_exp : term) : bool =
@@ -75,13 +74,13 @@ module SRChecker (R : Reduction.S) = struct
     match (SS.is_identity c.subst, c.unsolved) with
     | true, [] -> false
     | true, _ ->
-        term_eq_under_cstr c.unsolved (R.snf sg ty_inf) (R.snf sg ty_exp)
+        term_eq_under_cstr c.unsolved depth (R.snf sg ty_inf) (R.snf sg ty_exp)
     | false, _ ->
         let snf_ty_inf = snf sg c depth ty_inf in
         let snf_ty_exp = snf sg c depth ty_exp in
         R.are_convertible sg snf_ty_inf snf_ty_exp
         || c.unsolved <> []
-           && term_eq_under_cstr c.unsolved snf_ty_inf snf_ty_exp
+           && term_eq_under_cstr c.unsolved depth snf_ty_inf snf_ty_exp
 
   (* **** PSEUDO UNIFICATION ********************** *)
 
@@ -125,7 +124,8 @@ module SRChecker (R : Reduction.S) = struct
                   if n >= k && p (n - k) then raise VarSurelyOccurs
                   else if n >= k + d (* a matching variable *) then aux tl
                   else aux (((k, a) :: List.map (fun t -> (k, t)) args) @ tl)
-              | Const (l, cst) when Signature.is_injective sg l cst ->
+              (* Injective definitions can still rewrite and have fixed points. *)
+              | Const (l, cst) when Signature.is_static sg l cst ->
                   aux (((k, a) :: List.map (fun t -> (k, t)) args) @ tl)
               | _ ->
                   aux tl
@@ -187,6 +187,14 @@ module SRChecker (R : Reduction.S) = struct
       Some (Term.add_n_lambdas arity sol)
     with Matching.NotUnifiable -> None
 
+  (** Equal injective heads allow decomposition. Against a different
+      head, even a declared injective symbol may rewrite. *)
+  let may_change_head sg l cst t =
+    match t with
+    | App (Const (_, cst'), _, _) when name_eq cst cst' ->
+        not (Signature.is_injective sg l cst)
+    | _ -> not (Signature.is_static sg l cst)
+
   let rec pseudo_u sg flag (s : lhs_typing_cstr) :
       cstr list -> bool * lhs_typing_cstr = function
     | [] -> (flag, s)
@@ -222,12 +230,13 @@ module SRChecker (R : Reduction.S) = struct
           | a, Lam (_, i, _, b) when !Reduction.eta ->
               let b' = mk_App (Subst.shift 1 a) (mk_DB dloc i 0) [] in
               pseudo_u sg true s ((q + 1, b, b') :: lst)
-          (* A definable symbol is only be convertible with closed terms *)
+          (* A closed symbol cannot depend on a local binder. Indices below
+             q are bound here, while index q is a pattern variable. *)
           | Const (l, cst), t when not (Signature.is_injective sg l cst) ->
-              if sure_occur_check sg q (fun k -> k <= q) t then unsatisf ()
+              if sure_occur_check sg q (fun k -> k < q) t then unsatisf ()
               else unsolved ()
           | t, Const (l, cst) when not (Signature.is_injective sg l cst) ->
-              if sure_occur_check sg q (fun k -> k <= q) t then unsatisf ()
+              if sure_occur_check sg q (fun k -> k < q) t then unsatisf ()
               else unsolved ()
           (* X = Y :  map either X to Y or Y to X *)
           | DB (l1, x1, n1), DB (l2, x2, n2) when n1 >= q && n2 >= q ->
@@ -239,7 +248,7 @@ module SRChecker (R : Reduction.S) = struct
           (* X = t :
                       1) make sure that t is possibly closed and without occurence of X
                    2) if by chance t already is so, then map X to t
-                      3) otherwise drop the constraint *)
+                   3) otherwise keep the constraint as unsolved *)
           | DB (_, _, n), t when n >= q -> (
               if sure_occur_check sg q (fun k -> k < q || k = n) t then
                 unsatisf ()
@@ -250,7 +259,7 @@ module SRChecker (R : Reduction.S) = struct
                     let n' = n - q in
                     if Subst.occurs n' ut then
                       let t' = R.snf sg ut in
-                      if Subst.occurs n' t' then unsatisf () else subst n' 0 t'
+                      if Subst.occurs n' t' then unsolved () else subst n' 0 t'
                     else subst n' 0 ut)
           | t, DB (_, _, n) when n >= q -> (
               if sure_occur_check sg q (fun k -> k < q || k = n) t then
@@ -262,7 +271,7 @@ module SRChecker (R : Reduction.S) = struct
                     let n' = n - q in
                     if Subst.occurs n' ut then
                       let t' = R.snf sg ut in
-                      if Subst.occurs n' t' then unsatisf () else subst n' 0 t'
+                      if Subst.occurs n' t' then unsolved () else subst n' 0 t'
                     else subst n' 0 ut)
           (* f t1 ... tn    /    X t1 ... tn  =  u
                    1) Gather all free variables in t1 ... tn
@@ -295,13 +304,13 @@ module SRChecker (R : Reduction.S) = struct
                       (* X = t[X]  cannot be turned into a (extended-)substitution *)
                     else subst n' (1 + List.length args) t')
           | App (Const (l, cst), a, args), t
-            when not (Signature.is_injective sg l cst) ->
+            when may_change_head sg l cst t ->
               let occs = gather_free_vars q (a :: args) in
               if sure_occur_check sg q (fun k -> k < q && not occs.(k)) t then
                 unsatisf ()
               else unsolved ()
           | t, App (Const (l, cst), a, args)
-            when not (Signature.is_injective sg l cst) ->
+            when may_change_head sg l cst t ->
               let occs = gather_free_vars q (a :: args) in
               if sure_occur_check sg q (fun k -> k < q && not occs.(k)) t then
                 unsatisf ()
